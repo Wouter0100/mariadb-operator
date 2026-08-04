@@ -86,12 +86,16 @@ func (r *MariaDBReconciler) reconcileStatus(ctx context.Context, mdb *mariadbv1a
 			r.ConditionReady.PatcherRefResolver(mxsErr, mariadbv1alpha1.MaxScale{})(&mdb.Status)
 			return nil
 		}
-		if mdb.IsRestoringBackup() || mdb.IsResizingStorage() || mdb.IsSwitchingPrimary() || mdb.HasGaleraNotReadyCondition() {
+		if mdb.IsRestoringBackup() || mdb.IsResizingStorage() || mdb.IsSwitchingPrimary() {
 			return nil
 		}
 
-		if err := r.setUpdatedCondition(ctx, mdb); err != nil {
-			log.FromContext(ctx).V(1).Info("error setting MariaDB updated condition", "err", err)
+		// Pods are restarted during a Galera cluster recovery, which makes the update state meaningless until the
+		// cluster is healthy again.
+		if !mdb.HasGaleraNotReadyCondition() {
+			if err := r.setUpdatedCondition(ctx, mdb); err != nil {
+				log.FromContext(ctx).V(1).Info("error setting MariaDB updated condition", "err", err)
+			}
 		}
 		condition.SetReadyWithMariaDB(&mdb.Status, &sts, mdb)
 		return nil

@@ -942,6 +942,15 @@ func testGaleraRecovery(key types.NamespacedName) {
 		return !mdb.IsReady() && mdb.HasGaleraNotReadyCondition()
 	}, testHighTimeout, testInterval).Should(BeTrue())
 
+	By("Expecting the Ready condition to report the Galera cluster recovery")
+	Eventually(func(g Gomega) bool {
+		g.Expect(k8sClient.Get(testCtx, key, &mdb)).To(Succeed())
+		readyCondition := meta.FindStatusCondition(mdb.Status.Conditions, mariadbv1alpha1.ConditionTypeReady)
+		g.Expect(readyCondition).ToNot(BeNil())
+		g.Expect(readyCondition.Reason).To(Equal(mariadbv1alpha1.ConditionReasonGaleraNotReady))
+		return true
+	}, testHighTimeout, testInterval).Should(BeTrue())
+
 	By("Expecting MariaDB to be ready eventually")
 	Eventually(func() bool {
 		if err := k8sClient.Get(testCtx, key, &mdb); err != nil {
