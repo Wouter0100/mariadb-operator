@@ -110,6 +110,9 @@ func isClusterHealthy(mdb *mariadbv1alpha1.MariaDB, sts *appsv1.StatefulSet) boo
 }
 
 func shouldReconcileRecovery(mdb *mariadbv1alpha1.MariaDB, sts *appsv1.StatefulSet) bool {
+	if !mdb.IsGaleraRecoveryEnabled() {
+		return false
+	}
 	if !mdb.HasGaleraNotReadyCondition() {
 		return false
 	}

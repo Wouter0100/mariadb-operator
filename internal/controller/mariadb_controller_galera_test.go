@@ -381,6 +381,77 @@ var _ = Describe("MariaDB Galera lifecycle", Ordered, func() {
 		testGaleraRecovery(key)
 	})
 
+	It("should not recover when recovery is disabled", func() {
+		By("Disabling Galera recovery")
+		Eventually(func(g Gomega) bool {
+			g.Expect(k8sClient.Get(testCtx, key, mdb)).To(Succeed())
+			mdb.Spec.Galera.Recovery.Enabled = false
+			g.Expect(k8sClient.Update(testCtx, mdb)).To(Succeed())
+			return true
+		}, testTimeout, testInterval).Should(BeTrue())
+
+		By("Tearing down all Pods")
+		opts := []client.DeleteAllOfOption{
+			client.MatchingLabels(
+				labels.NewLabelsBuilder().
+					WithMariaDBSelectorLabels(mdb).
+					Build(),
+			),
+			client.InNamespace(mdb.Namespace),
+		}
+		Expect(k8sClient.DeleteAllOf(testCtx, &corev1.Pod{}, opts...)).To(Succeed())
+
+		By("Setting a GaleraReady=False condition")
+		Eventually(func(g Gomega) bool {
+			g.Expect(k8sClient.Get(testCtx, key, mdb)).To(Succeed())
+			patch := client.MergeFrom(mdb.DeepCopy())
+			mdb.Status.GaleraRecovery = nil
+			condition.SetGaleraNotReady(&mdb.Status)
+			g.Expect(k8sClient.Status().Patch(testCtx, mdb, patch)).To(Succeed())
+			return true
+		}, testTimeout, testInterval).Should(BeTrue())
+
+		By("Expecting all Pods to be running")
+		Eventually(func(g Gomega) bool {
+			var podList corev1.PodList
+			listOpts := []client.ListOption{
+				client.MatchingLabels(
+					labels.NewLabelsBuilder().
+						WithMariaDBSelectorLabels(mdb).
+						Build(),
+				),
+				client.InNamespace(mdb.Namespace),
+			}
+			g.Expect(k8sClient.List(testCtx, &podList, listOpts...)).To(Succeed())
+			g.Expect(podList.Items).To(HaveLen(int(mdb.Spec.Replicas)))
+			for _, pod := range podList.Items {
+				g.Expect(pod.Status.Phase).To(Equal(corev1.PodRunning))
+			}
+			return true
+		}, testHighTimeout, testInterval).Should(BeTrue())
+
+		By("Expecting the operator to not perform a recovery")
+		Consistently(func(g Gomega) bool {
+			var sts appsv1.StatefulSet
+			g.Expect(k8sClient.Get(testCtx, key, &sts)).To(Succeed())
+			g.Expect(ptr.Deref(sts.Spec.Replicas, 0)).To(BeEquivalentTo(mdb.Spec.Replicas))
+
+			g.Expect(k8sClient.Get(testCtx, key, mdb)).To(Succeed())
+			g.Expect(mdb.Status.GaleraRecovery).To(BeNil())
+			return true
+		}, 1*time.Minute, testInterval).Should(BeTrue())
+
+		By("Enabling Galera recovery")
+		Eventually(func(g Gomega) bool {
+			g.Expect(k8sClient.Get(testCtx, key, mdb)).To(Succeed())
+			mdb.Spec.Galera.Recovery.Enabled = true
+			g.Expect(k8sClient.Update(testCtx, mdb)).To(Succeed())
+			return true
+		}, testTimeout, testInterval).Should(BeTrue())
+
+		testGaleraRecovery(key)
+	})
+
 	It("should recover if log-error is changed", func() {
 
 		key := client.ObjectKeyFromObject(mdb)

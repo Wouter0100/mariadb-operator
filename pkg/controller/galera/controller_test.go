@@ -46,6 +46,12 @@ func TestShouldReconcileRecovery(t *testing.T) {
 			sts:    testStatefulSetWithReadyReplicas(3),
 			wantOk: false,
 		},
+		{
+			name:   "Galera not ready, unhealthy cluster and recovery disabled",
+			mdb:    testMariadbWithRecoveryDisabled(ptr.To(metav1.ConditionFalse)),
+			sts:    testStatefulSetWithReadyReplicas(0),
+			wantOk: false,
+		},
 	}
 
 	for _, tt := range tests {
@@ -118,6 +124,12 @@ func testMariadbWithGaleraCondition(galeraReady *metav1.ConditionStatus) *mariad
 			},
 		}
 	}
+	return mdb
+}
+
+func testMariadbWithRecoveryDisabled(galeraReady *metav1.ConditionStatus) *mariadbv1alpha1.MariaDB {
+	mdb := testMariadbWithGaleraCondition(galeraReady)
+	mdb.Spec.Galera.Recovery.Enabled = false
 	return mdb
 }
 

@@ -412,6 +412,12 @@ type GaleraRecoveryStatus struct {
 	PodsRestarted *bool `json:"podsRestarted,omitempty"`
 }
 
+// IsGaleraRecoveryEnabled indicates whether the MariaDB instance has the Galera cluster recovery enabled.
+func (m *MariaDB) IsGaleraRecoveryEnabled() bool {
+	galera := ptr.Deref(m.Spec.Galera, Galera{})
+	return galera.Enabled && ptr.Deref(galera.Recovery, GaleraRecovery{}).Enabled
+}
+
 // HasGaleraReadyCondition indicates whether the MariaDB object has a GaleraReady status condition.
 // This means that the Galera cluster is healthy.
 func (m *MariaDB) HasGaleraReadyCondition() bool {

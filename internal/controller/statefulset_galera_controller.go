@@ -192,9 +192,7 @@ func (r *StatefulSetGaleraReconciler) monitorResult(mdb *mariadbv1alpha1.MariaDB
 }
 
 func shouldPerformClusterRecovery(mdb *mariadbv1alpha1.MariaDB) bool {
-	galera := ptr.Deref(mdb.Spec.Galera, mariadbv1alpha1.Galera{})
-	recovery := ptr.Deref(galera.Recovery, mariadbv1alpha1.GaleraRecovery{})
-	if !galera.Enabled || !recovery.Enabled {
+	if !mdb.IsGaleraRecoveryEnabled() {
 		return false
 	}
 	if mdb.IsRestoringBackup() || mdb.IsResizingStorage() || !mdb.HasGaleraConfiguredCondition() || mdb.HasGaleraNotReadyCondition() {

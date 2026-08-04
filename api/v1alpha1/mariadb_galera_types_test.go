@@ -482,6 +482,84 @@ var _ = Describe("MariaDB Galera types", func() {
 			),
 		)
 
+		DescribeTable("Is recovery enabled",
+			func(mdb *MariaDB, wantBool bool) {
+				Expect(mdb.IsGaleraRecoveryEnabled()).To(Equal(wantBool))
+			},
+			Entry(
+				"No Galera",
+				&MariaDB{
+					Spec: MariaDBSpec{
+						Replicas: 3,
+					},
+				},
+				false,
+			),
+			Entry(
+				"Galera disabled",
+				&MariaDB{
+					Spec: MariaDBSpec{
+						Replicas: 3,
+						Galera: &Galera{
+							Enabled: false,
+							GaleraSpec: GaleraSpec{
+								Recovery: &GaleraRecovery{
+									Enabled: true,
+								},
+							},
+						},
+					},
+				},
+				false,
+			),
+			Entry(
+				"No recovery",
+				&MariaDB{
+					Spec: MariaDBSpec{
+						Replicas: 3,
+						Galera: &Galera{
+							Enabled: true,
+						},
+					},
+				},
+				false,
+			),
+			Entry(
+				"Recovery disabled",
+				&MariaDB{
+					Spec: MariaDBSpec{
+						Replicas: 3,
+						Galera: &Galera{
+							Enabled: true,
+							GaleraSpec: GaleraSpec{
+								Recovery: &GaleraRecovery{
+									Enabled: false,
+								},
+							},
+						},
+					},
+				},
+				false,
+			),
+			Entry(
+				"Recovery enabled",
+				&MariaDB{
+					Spec: MariaDBSpec{
+						Replicas: 3,
+						Galera: &Galera{
+							Enabled: true,
+							GaleraSpec: GaleraSpec{
+								Recovery: &GaleraRecovery{
+									Enabled: true,
+								},
+							},
+						},
+					},
+				},
+				true,
+			),
+		)
+
 		DescribeTable("Validate",
 			func(mdb *MariaDB, wantErr bool) {
 				err := mdb.Spec.Galera.Recovery.Validate(mdb)

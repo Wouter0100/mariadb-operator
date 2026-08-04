@@ -119,6 +119,8 @@ The `minClusterSize` field indicates the minimum cluster size (either absolut nu
 
 The operator monitors the Galera cluster health periodically and performs the cluster recovery described above if needed. You are able to tune the monitoring interval via the `clusterMonitorInterval` field.
 
+Setting `enabled: false` stops the operator from both monitoring the cluster health and recovering the cluster, which allows you to take over the recovery manually.
+
 Refer to the [reference](#reference) section to better understand the purpose of each field.
 
 #### Galera recovery `Job`
