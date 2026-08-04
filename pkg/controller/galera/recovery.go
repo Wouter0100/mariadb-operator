@@ -15,6 +15,7 @@ import (
 	mariadbv1alpha1 "github.com/mariadb-operator/mariadb-operator/v26/api/v1alpha1"
 	agentclient "github.com/mariadb-operator/mariadb-operator/v26/pkg/agent/client"
 	agenterrors "github.com/mariadb-operator/mariadb-operator/v26/pkg/agent/errors"
+	"github.com/mariadb-operator/mariadb-operator/v26/pkg/datastructures"
 	galeraclient "github.com/mariadb-operator/mariadb-operator/v26/pkg/galera/client"
 	galerarecovery "github.com/mariadb-operator/mariadb-operator/v26/pkg/galera/recovery"
 	mdbhttp "github.com/mariadb-operator/mariadb-operator/v26/pkg/http"
@@ -217,7 +218,7 @@ func (r *GaleraReconciler) restartPods(ctx context.Context, mariadb *mariadbv1al
 			}
 
 			if err := wait.PollWithMariaDB(syncCtx, mariadbKey, r.Client, podLogger, func(ctx context.Context) error {
-				if err := r.ensurePodSynced(ctx, mariadbKey, podKey, sqlClientSet, podLogger); err != nil {
+				if err := r.ensurePodSynced(ctx, mariadb, podKey, sqlClientSet, podLogger); err != nil {
 					return fmt.Errorf("error ensuring Pod '%s' synced: %v", podKey.Name, err)
 				}
 				return nil
@@ -562,12 +563,13 @@ func (r *GaleraReconciler) pollUntilPodHealthy(ctx context.Context, mariadbKey, 
 	})
 }
 
-func (r *GaleraReconciler) ensurePodSynced(ctx context.Context, mariadbKey, podKey types.NamespacedName, sqlClientSet *sql.ClientSet,
-	logger logr.Logger) error {
+func (r *GaleraReconciler) ensurePodSynced(ctx context.Context, mariadb *mariadbv1alpha1.MariaDB, podKey types.NamespacedName,
+	sqlClientSet *sql.ClientSet, logger logr.Logger) error {
 	podIndex, err := statefulset.PodIndex(podKey.Name)
 	if err != nil {
 		return fmt.Errorf("error getting Pod index: %v", err)
 	}
+	mariadbKey := ctrlclient.ObjectKeyFromObject(mariadb)
 
 	syncCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
@@ -591,6 +593,17 @@ func (r *GaleraReconciler) ensurePodSynced(ctx context.Context, mariadbKey, podK
 		return nil
 	}
 	logger.V(1).Info("Error checking Pod synced", "sync-err", syncErr)
+
+	if isStateTransferInProgress(r.galeraLocalStates(ctx, mariadb, sqlClientSet, logger)) {
+		logger.Info("Galera state transfer in progress. Waiting for Pod to be synced")
+		r.recorder.Eventf(mariadb, nil, corev1.EventTypeWarning, mariadbv1alpha1.ReasonGaleraStateTransfer,
+			mariadbv1alpha1.ReasonGaleraStateTransfer, "Not restarting Pod '%s': Galera state transfer in progress", podKey.Name)
+
+		if err := r.pollUntilPodSynced(ctx, mariadbKey, podKey, sqlClientSet, logger); err != nil {
+			return fmt.Errorf("error waiting for Pod '%s' to be synced: %v", podKey.Name, err)
+		}
+		return nil
+	}
 	logger.Info("Restarting Pod")
 
 	if err := r.pollUntilPodDeleted(ctx, mariadbKey, podKey, logger); err != nil {
@@ -600,6 +613,38 @@ func (r *GaleraReconciler) ensurePodSynced(ctx context.Context, mariadbKey, podK
 		return fmt.Errorf("error waiting for Pod '%s' to be synced: %v", podKey.Name, err)
 	}
 	return nil
+}
+
+// isStateTransferInProgress determines whether a member is donating a Galera state transfer.
+// Restarting a Pod while a state transfer is in progress discards the transfer: the SST script wipes the joiner
+// datadir before it starts receiving data, so a Pod deleted mid-transfer comes back with an empty datadir.
+func isStateTransferInProgress(states []string) bool {
+	return datastructures.Any(states, func(state string) bool {
+		return state == galeraclient.GaleraStateDonor
+	})
+}
+
+// galeraLocalStates returns the Galera local state of every member that can be reached via SQL. Unreachable members
+// are skipped, as a member receiving a state transfer does not serve SQL and its own state cannot be relied upon:
+// the donor is the member that reports the transfer.
+func (r *GaleraReconciler) galeraLocalStates(ctx context.Context, mariadb *mariadbv1alpha1.MariaDB,
+	sqlClientSet *sql.ClientSet, logger logr.Logger) []string {
+	var states []string
+
+	for i := 0; i < int(mariadb.Spec.Replicas); i++ {
+		sqlClient, err := sqlClientSet.ClientForIndex(ctx, i, sql.WithTimeout(5*time.Second))
+		if err != nil {
+			logger.V(1).Info("Error getting SQL client", "err", err, "pod-index", i)
+			continue
+		}
+		state, err := sqlClient.GaleraLocalState(ctx)
+		if err != nil {
+			logger.V(1).Info("Error getting Galera local state", "err", err, "pod-index", i)
+			continue
+		}
+		states = append(states, state)
+	}
+	return states
 }
 
 func (r *GaleraReconciler) pollUntilPodDeleted(ctx context.Context, mariadbKey, podKey types.NamespacedName, logger logr.Logger) error {

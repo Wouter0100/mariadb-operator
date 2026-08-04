@@ -36,6 +36,8 @@ const (
 	ReasonGaleraPodRecovered = "GaleraPodRecovered"
 	// ReasonGaleraPodSyncTimeout indicates that the Pod has timed out reaching the Sync state.
 	ReasonGaleraPodSyncTimeout = "GaleraPodSyncTimeout"
+	// ReasonGaleraStateTransfer indicates that a Galera state transfer is in progress.
+	ReasonGaleraStateTransfer = "GaleraStateTransfer"
 	// ReasonGaleraPVCNotBound indicates that a Galera PVC is not in Bound phase, therefore the init process cannot be started.
 	ReasonGaleraPVCNotBound = "GaleraPVCNotBound"
 	// ReasonGaleraPrimaryReplicaConfigured indicates that the Galera primary replica has been configured.

@@ -513,6 +513,12 @@ This error appears in the `mariadb-operator` logs when a `Pod` is in non synced 
 
 Increase this timeout if you consider that your `Pod` may take longer to recover.
 
+A `Pod` that is receiving a state transfer is not restarted, as restarting it would discard the transfer and leave the `Pod` with an empty data directory. In that case, the operator waits for the transfer to complete and emits the following event:
+
+```bash
+Not restarting Pod 'mariadb-galera-2': Galera state transfer in progress
+```
+
 #### Galera cluster bootstrap timed out
 
 ```bash
