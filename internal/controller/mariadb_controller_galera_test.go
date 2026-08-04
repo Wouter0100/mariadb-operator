@@ -452,6 +452,44 @@ var _ = Describe("MariaDB Galera lifecycle", Ordered, func() {
 		testGaleraRecovery(key)
 	})
 
+	It("should not monitor the cluster health when suspended", func() {
+		By("Suspending MariaDB")
+		Eventually(func(g Gomega) bool {
+			g.Expect(k8sClient.Get(testCtx, key, mdb)).To(Succeed())
+			mdb.Spec.Suspend = true
+			g.Expect(k8sClient.Update(testCtx, mdb)).To(Succeed())
+			return true
+		}, testTimeout, testInterval).Should(BeTrue())
+
+		By("Tearing down all Pods")
+		opts := []client.DeleteAllOfOption{
+			client.MatchingLabels(
+				labels.NewLabelsBuilder().
+					WithMariaDBSelectorLabels(mdb).
+					Build(),
+			),
+			client.InNamespace(mdb.Namespace),
+		}
+		Expect(k8sClient.DeleteAllOf(testCtx, &corev1.Pod{}, opts...)).To(Succeed())
+
+		By("Expecting MariaDB to not be marked as Galera not ready")
+		Consistently(func(g Gomega) bool {
+			g.Expect(k8sClient.Get(testCtx, key, mdb)).To(Succeed())
+			g.Expect(mdb.HasGaleraNotReadyCondition()).To(BeFalse())
+			return true
+		}, 1*time.Minute, testInterval).Should(BeTrue())
+
+		By("Resuming MariaDB")
+		Eventually(func(g Gomega) bool {
+			g.Expect(k8sClient.Get(testCtx, key, mdb)).To(Succeed())
+			mdb.Spec.Suspend = false
+			g.Expect(k8sClient.Update(testCtx, mdb)).To(Succeed())
+			return true
+		}, testTimeout, testInterval).Should(BeTrue())
+
+		testGaleraRecovery(key)
+	})
+
 	It("should recover if log-error is changed", func() {
 
 		key := client.ObjectKeyFromObject(mdb)

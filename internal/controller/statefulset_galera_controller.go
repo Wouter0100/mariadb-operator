@@ -195,7 +195,8 @@ func shouldPerformClusterRecovery(mdb *mariadbv1alpha1.MariaDB) bool {
 	if !mdb.IsGaleraRecoveryEnabled() {
 		return false
 	}
-	if mdb.IsRestoringBackup() || mdb.IsResizingStorage() || !mdb.HasGaleraConfiguredCondition() || mdb.HasGaleraNotReadyCondition() {
+	if mdb.IsSuspended() || mdb.IsRestoringBackup() || mdb.IsResizingStorage() ||
+		!mdb.HasGaleraConfiguredCondition() || mdb.HasGaleraNotReadyCondition() {
 		return false
 	}
 	return true
