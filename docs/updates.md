@@ -68,6 +68,18 @@ spec:
 
 Once the update is triggered, the operator manages it differently based on the selected update strategy.
 
+### Restart
+
+In some situations you may want to roll out the `Pods` without changing the `MariaDB` resource, for example to have MariaDB re-read a mounted `Secret`. Note that `kubectl rollout restart` does not work on the `StatefulSet` managed by the operator, as the operator owns its `Pod` template and reconciles it back.
+
+Instead, set the `k8s.mariadb.com/restarted-at` annotation in the `MariaDB` resource:
+
+```bash
+kubectl annotate mariadb mariadb k8s.mariadb.com/restarted-at="$(date --iso-8601=seconds)" --overwrite
+```
+
+The annotation is propagated to the `Pod` template, which triggers an update managed by the configured update strategy. In particular, with the default [`ReplicasFirstPrimaryLast`](#replicasfirstprimarylast) strategy, the primary is switched over before being restarted, avoiding an interruption in write operations that deleting the `Pods` by hand would cause.
+
 ## `ReplicasFirstPrimaryLast`
 
 This role-aware update strategy consists in rolling out the replica `Pods` one by one first, waiting for each of them become ready (i.e. readiness probe passed), and then proceed with the primary `Pod`. This is the default update strategy, as it can potentially meet various reliability requirements and minimize the risks associated with updates:

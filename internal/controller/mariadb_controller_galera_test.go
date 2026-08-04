@@ -424,6 +424,11 @@ var _ = Describe("MariaDB Galera lifecycle", Ordered, func() {
 		testMariadbUpdate(mdb)
 	})
 
+	It("should restart", func() {
+		By("Restarting MariaDB")
+		testMariadbRestart(mdb)
+	})
+
 	It("should resize PVCs", func() {
 		By("Resizing MariaDB PVCs")
 		testMariadbVolumeResize(mdb, "400Mi")

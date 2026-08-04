@@ -16,6 +16,7 @@ import (
 	"github.com/mariadb-operator/mariadb-operator/v26/pkg/environment"
 	"github.com/mariadb-operator/mariadb-operator/v26/pkg/job"
 	"github.com/mariadb-operator/mariadb-operator/v26/pkg/metadata"
+	mdbpod "github.com/mariadb-operator/mariadb-operator/v26/pkg/pod"
 	"github.com/mariadb-operator/mariadb-operator/v26/pkg/sql"
 	stsobj "github.com/mariadb-operator/mariadb-operator/v26/pkg/statefulset"
 	. "github.com/onsi/ginkgo/v2"
@@ -426,6 +427,62 @@ func testMariadbUpdate(mdb *mariadbv1alpha1.MariaDB) {
 
 		return k8sClient.Update(testCtx, mdb) == nil
 	}, testTimeout, testInterval).Should(BeTrue())
+
+	By("Expecting MariaDB to be updated eventually")
+	Eventually(func() bool {
+		if err := k8sClient.Get(testCtx, key, mdb); err != nil {
+			return false
+		}
+		return mdb.IsReady() && meta.IsStatusConditionTrue(mdb.Status.Conditions, mariadbv1alpha1.ConditionTypeUpdated)
+	}, testHighTimeout, testInterval).Should(BeTrue())
+}
+
+func testMariadbRestart(mdb *mariadbv1alpha1.MariaDB) {
+	key := client.ObjectKeyFromObject(mdb)
+	restartedAt := time.Now().Format(time.RFC3339)
+
+	By("Annotating MariaDB to trigger a restart")
+	Eventually(func(g Gomega) bool {
+		g.Expect(k8sClient.Get(testCtx, key, mdb)).To(Succeed())
+		if mdb.Annotations == nil {
+			mdb.Annotations = map[string]string{}
+		}
+		mdb.Annotations[metadata.RestartedAtAnnotation] = restartedAt
+		g.Expect(k8sClient.Update(testCtx, mdb)).To(Succeed())
+		return true
+	}, testTimeout, testInterval).Should(BeTrue())
+
+	By("Expecting StatefulSet Pod template to have the restart annotation")
+	Eventually(func(g Gomega) bool {
+		var sts appsv1.StatefulSet
+		g.Expect(k8sClient.Get(testCtx, key, &sts)).To(Succeed())
+		g.Expect(sts.Spec.Template.Annotations).To(HaveKeyWithValue(metadata.RestartedAtAnnotation, restartedAt))
+		return true
+	}, testTimeout, testInterval).Should(BeTrue())
+
+	By("Expecting all Pods to be restarted eventually")
+	Eventually(func(g Gomega) bool {
+		var sts appsv1.StatefulSet
+		g.Expect(k8sClient.Get(testCtx, key, &sts)).To(Succeed())
+		g.Expect(sts.Status.UpdateRevision).ToNot(BeEmpty())
+
+		var podList corev1.PodList
+		listOpts := []client.ListOption{
+			client.MatchingLabels(
+				labels.NewLabelsBuilder().
+					WithMariaDBSelectorLabels(mdb).
+					Build(),
+			),
+			client.InNamespace(mdb.Namespace),
+		}
+		g.Expect(k8sClient.List(testCtx, &podList, listOpts...)).To(Succeed())
+		g.Expect(podList.Items).To(HaveLen(int(mdb.Spec.Replicas)))
+		for _, pod := range podList.Items {
+			g.Expect(mdbpod.PodUpdated(&pod, sts.Status.UpdateRevision)).To(BeTrue())
+			g.Expect(pod.Annotations).To(HaveKeyWithValue(metadata.RestartedAtAnnotation, restartedAt))
+		}
+		return true
+	}, testVeryHighTimeout, testInterval).Should(BeTrue())
 
 	By("Expecting MariaDB to be updated eventually")
 	Eventually(func() bool {

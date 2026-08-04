@@ -107,6 +107,12 @@ func (r *MariaDBReconciler) reconcileUpdates(ctx context.Context, mdb *mariadbv1
 func (r *MariaDBReconciler) getUpdateAnnotations(ctx context.Context, mariadb *mariadbv1alpha1.MariaDB) (map[string]string, error) {
 	podAnnotations := make(map[string]string)
 
+	// Propagating the annotation to the Pod template makes it part of the StatefulSet revision,
+	// which triggers an update as configured in 'spec.updateStrategy'.
+	if restartedAt, ok := mariadb.Annotations[metadata.RestartedAtAnnotation]; ok {
+		podAnnotations[metadata.RestartedAtAnnotation] = restartedAt
+	}
+
 	if mariadb.Spec.MyCnfConfigMapKeyRef != nil {
 		config, err := r.RefResolver.ConfigMapKeyRef(ctx, mariadb.Spec.MyCnfConfigMapKeyRef, mariadb.Namespace)
 		if err != nil {

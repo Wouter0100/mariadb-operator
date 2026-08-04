@@ -15,6 +15,8 @@ var (
 	GaleraAnnotation      = "k8s.mariadb.com/galera"
 	MariadbAnnotation     = "k8s.mariadb.com/mariadb"
 
+	RestartedAtAnnotation = "k8s.mariadb.com/restarted-at"
+
 	ConfigAnnotation       = "k8s.mariadb.com/config"
 	ConfigTLSAnnotation    = "k8s.mariadb.com/config-tls"
 	ConfigGaleraAnnotation = "k8s.mariadb.com/config-galera"
