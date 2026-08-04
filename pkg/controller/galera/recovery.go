@@ -117,6 +117,7 @@ func (r *GaleraReconciler) recoverCluster(ctx context.Context, mariadb *mariadbv
 		logger.V(1).Info("Error getting bootstrap source", "err", err)
 	}
 	if src != nil {
+		r.warnUndefinedUUID(mariadb, src, logger)
 		rs.setBootstrapping(src.pod)
 		return r.patchRecoveryStatus(ctx, mariadb, rs)
 	}
@@ -137,11 +138,25 @@ func (r *GaleraReconciler) recoverCluster(ctx context.Context, mariadb *mariadbv
 	if err != nil {
 		return fmt.Errorf("error getting bootstrap source: %v", err)
 	}
+	r.warnUndefinedUUID(mariadb, src, logger)
 	rs.setBootstrapping(src.pod)
 	if err := r.patchRecoveryStatus(ctx, mariadb, rs); err != nil {
 		return fmt.Errorf("error patching recovery status: %v", err)
 	}
 	return nil
+}
+
+// warnUndefinedUUID surfaces that the cluster is about to be bootstrapped from an undefined cluster UUID, which every
+// member reported. The resulting cluster is unable to provide a cluster identity to a joiner, so no member is able to
+// join it afterwards and manual intervention is required.
+func (r *GaleraReconciler) warnUndefinedUUID(mariadb *mariadbv1alpha1.MariaDB, src *bootstrapSource, logger logr.Logger) {
+	if src.bootstrap == nil || galerarecovery.IsUUIDDefined(src.bootstrap) {
+		return
+	}
+	logger.Info("Bootstrapping cluster from an undefined cluster UUID", "pod", src.pod)
+	r.recorder.Eventf(mariadb, nil, corev1.EventTypeWarning, mariadbv1alpha1.ReasonGaleraUndefinedClusterUUID,
+		mariadbv1alpha1.ReasonGaleraUndefinedClusterUUID,
+		"Bootstrapping Galera cluster in Pod '%s' from an undefined cluster UUID: no member will be able to join it", src.pod)
 }
 
 func (r *GaleraReconciler) restartPods(ctx context.Context, mariadb *mariadbv1alpha1.MariaDB, rs *recoveryStatus,

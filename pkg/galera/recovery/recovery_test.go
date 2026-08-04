@@ -597,3 +597,55 @@ Warning: Memory not freed: 280
 		})
 	}
 }
+
+func TestIsUUIDDefined(t *testing.T) {
+	tests := []struct {
+		name       string
+		recoverer  GaleraRecoverer
+		wantDefine bool
+	}{
+		{
+			name: "defined state uuid",
+			recoverer: &GaleraState{
+				Version: "2.1",
+				UUID:    "f7f695b6-5000-11ef-8b0d-87e9e0e7b347",
+				Seqno:   1,
+			},
+			wantDefine: true,
+		},
+		{
+			name: "undefined state uuid",
+			recoverer: &GaleraState{
+				Version: "2.1",
+				UUID:    UUIDUndefined,
+				Seqno:   1,
+			},
+			wantDefine: false,
+		},
+		{
+			name: "defined bootstrap uuid",
+			recoverer: &Bootstrap{
+				UUID:  "f7f695b6-5000-11ef-8b0d-87e9e0e7b347",
+				Seqno: 1,
+			},
+			wantDefine: true,
+		},
+		{
+			name: "undefined bootstrap uuid",
+			recoverer: &Bootstrap{
+				UUID:  UUIDUndefined,
+				Seqno: 1,
+			},
+			wantDefine: false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			gotDefine := IsUUIDDefined(tt.recoverer)
+			if tt.wantDefine != gotDefine {
+				t.Errorf("unexpected IsUUIDDefined value: expected: %v, got: %v", tt.wantDefine, gotDefine)
+			}
+		})
+	}
+}

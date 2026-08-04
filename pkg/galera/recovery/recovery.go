@@ -16,12 +16,21 @@ const (
 	BootstrapFileName = "1-bootstrap.cnf"
 	BootstrapFile     = `[galera]
 wsrep_new_cluster="ON"`
+
+	// UUIDUndefined is the cluster UUID reported by Galera when the cluster identity is unknown (WSREP_UUID_UNDEFINED).
+	// It is never a legitimate cluster identity.
+	UUIDUndefined = "00000000-0000-0000-0000-000000000000"
 )
 
 type GaleraRecoverer interface {
 	GetUUID() string
 	GetSeqno() int
 	Compare(other GaleraRecoverer) int
+}
+
+// IsUUIDDefined determines whether the recoverer reports a defined cluster UUID.
+func IsUUIDDefined(recoverer GaleraRecoverer) bool {
+	return recoverer.GetUUID() != UUIDUndefined
 }
 
 type GaleraState struct {

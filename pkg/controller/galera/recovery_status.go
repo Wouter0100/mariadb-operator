@@ -221,11 +221,11 @@ func (rs *recoveryStatus) bootstrapSource(mdb *mariadbv1alpha1.MariaDB, forceBoo
 			logger.Info("Skipping Pod while looking for a bootstrap source", "pod", p)
 			continue
 		}
-		if validSeqno(state) && state.Compare(currentSource) >= 0 {
+		if validSeqno(state) && isBetterBootstrapSource(state, currentSource) {
 			currentSource = state
 			currentPod = p
 		}
-		if validSeqno(recovered) && recovered.Compare(currentSource) >= 0 {
+		if validSeqno(recovered) && isBetterBootstrapSource(recovered, currentSource) {
 			currentSource = recovered
 			currentPod = p
 		}
@@ -241,6 +241,19 @@ func (rs *recoveryStatus) bootstrapSource(mdb *mariadbv1alpha1.MariaDB, forceBoo
 		},
 		pod: currentPod,
 	}, nil
+}
+
+// isBetterBootstrapSource determines whether the recoverer is a better bootstrap source than the current one.
+// A defined cluster UUID takes precedence over a higher sequence number: a cluster bootstrapped from an undefined
+// UUID is unable to provide a cluster identity to a joiner, which makes every subsequent state transfer fail.
+func isBetterBootstrapSource(recoverer, current recovery.GaleraRecoverer) bool {
+	if current == nil {
+		return true
+	}
+	if recovery.IsUUIDDefined(recoverer) != recovery.IsUUIDDefined(current) {
+		return recovery.IsUUIDDefined(recoverer)
+	}
+	return recoverer.Compare(current) >= 0
 }
 
 // validSeqno determines whether the recoverer has a valid sequence number to continue with the recovery process.
@@ -259,7 +272,7 @@ func shouldSkipRecoverer(recoverer recovery.GaleraRecoverer) bool {
 	if recoverer == nil || (reflect.ValueOf(recoverer).IsNil()) {
 		return false
 	}
-	return recoverer.GetUUID() == "00000000-0000-0000-0000-000000000000" && recoverer.GetSeqno() == -1
+	return !recovery.IsUUIDDefined(recoverer) && recoverer.GetSeqno() == -1
 }
 
 func (rs *recoveryStatus) setPodsRestarted(restarted bool) {

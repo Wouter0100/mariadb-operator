@@ -1580,6 +1580,104 @@ func TestRecoveryStatusBootstrapSource(t *testing.T) {
 			},
 			wantErr: false,
 		},
+		{
+			name: "fully recovered with some zero UUIDs",
+			mdb: &mariadbv1alpha1.MariaDB{
+				ObjectMeta: objMeta,
+				Spec: mariadbv1alpha1.MariaDBSpec{
+					Replicas: 3,
+				},
+				Status: mariadbv1alpha1.MariaDBStatus{
+					GaleraRecovery: &mariadbv1alpha1.GaleraRecoveryStatus{
+						State: map[string]*recovery.GaleraState{
+							"mariadb-galera-0": {
+								Version:         "2.1",
+								UUID:            "f7f695b6-5000-11ef-8b0d-87e9e0e7b347",
+								Seqno:           -1,
+								SafeToBootstrap: false,
+							},
+							"mariadb-galera-1": {
+								Version:         "2.1",
+								UUID:            "f7f695b6-5000-11ef-8b0d-87e9e0e7b347",
+								Seqno:           -1,
+								SafeToBootstrap: false,
+							},
+							"mariadb-galera-2": {
+								Version:         "2.1",
+								UUID:            "f7f695b6-5000-11ef-8b0d-87e9e0e7b347",
+								Seqno:           -1,
+								SafeToBootstrap: false,
+							},
+						},
+						Recovered: map[string]*recovery.Bootstrap{
+							"mariadb-galera-0": {
+								UUID:  "f7f695b6-5000-11ef-8b0d-87e9e0e7b347",
+								Seqno: 1,
+							},
+							"mariadb-galera-1": {
+								UUID:  "00000000-0000-0000-0000-000000000000",
+								Seqno: 9,
+							},
+							"mariadb-galera-2": {
+								UUID:  "00000000-0000-0000-0000-000000000000",
+								Seqno: 9,
+							},
+						},
+					},
+				},
+			},
+			forceBootstrapInPod: nil,
+			wantSource: &bootstrapSource{
+				bootstrap: &recovery.Bootstrap{
+					UUID:  "f7f695b6-5000-11ef-8b0d-87e9e0e7b347",
+					Seqno: 1,
+				},
+				pod: pod0,
+			},
+			wantErr: false,
+		},
+		{
+			name: "recovered with zero UUID and higher seqno",
+			mdb: &mariadbv1alpha1.MariaDB{
+				ObjectMeta: objMeta,
+				Spec: mariadbv1alpha1.MariaDBSpec{
+					Replicas: 3,
+				},
+				Status: mariadbv1alpha1.MariaDBStatus{
+					GaleraRecovery: &mariadbv1alpha1.GaleraRecoveryStatus{
+						State: map[string]*recovery.GaleraState{
+							"mariadb-galera-0": {
+								Version:         "2.1",
+								UUID:            "f7f695b6-5000-11ef-8b0d-87e9e0e7b347",
+								Seqno:           3,
+								SafeToBootstrap: false,
+							},
+							"mariadb-galera-1": {
+								Version:         "2.1",
+								UUID:            "00000000-0000-0000-0000-000000000000",
+								Seqno:           9427,
+								SafeToBootstrap: false,
+							},
+							"mariadb-galera-2": {
+								Version:         "2.1",
+								UUID:            "00000000-0000-0000-0000-000000000000",
+								Seqno:           9427,
+								SafeToBootstrap: false,
+							},
+						},
+					},
+				},
+			},
+			forceBootstrapInPod: nil,
+			wantSource: &bootstrapSource{
+				bootstrap: &recovery.Bootstrap{
+					UUID:  "f7f695b6-5000-11ef-8b0d-87e9e0e7b347",
+					Seqno: 3,
+				},
+				pod: pod0,
+			},
+			wantErr: false,
+		},
 	}
 
 	for _, tt := range tests {
@@ -1626,5 +1724,95 @@ func TestRecoveryStatusPodsRestarted(t *testing.T) {
 	rs.setPodsRestarted(true)
 	if !rs.podsRestarted() {
 		t.Error("expect recovery status to have Pods restarted")
+	}
+}
+
+func TestIsBetterBootstrapSource(t *testing.T) {
+	definedUUID := "f7f695b6-5000-11ef-8b0d-87e9e0e7b347"
+
+	tests := []struct {
+		name       string
+		recoverer  recovery.GaleraRecoverer
+		current    recovery.GaleraRecoverer
+		wantBetter bool
+	}{
+		{
+			name: "no current source",
+			recoverer: &recovery.Bootstrap{
+				UUID:  recovery.UUIDUndefined,
+				Seqno: 1,
+			},
+			current:    nil,
+			wantBetter: true,
+		},
+		{
+			name: "higher seqno with same UUID",
+			recoverer: &recovery.Bootstrap{
+				UUID:  definedUUID,
+				Seqno: 2,
+			},
+			current: &recovery.Bootstrap{
+				UUID:  definedUUID,
+				Seqno: 1,
+			},
+			wantBetter: true,
+		},
+		{
+			name: "lower seqno with same UUID",
+			recoverer: &recovery.Bootstrap{
+				UUID:  definedUUID,
+				Seqno: 1,
+			},
+			current: &recovery.Bootstrap{
+				UUID:  definedUUID,
+				Seqno: 2,
+			},
+			wantBetter: false,
+		},
+		{
+			name: "defined UUID with lower seqno",
+			recoverer: &recovery.Bootstrap{
+				UUID:  definedUUID,
+				Seqno: 1,
+			},
+			current: &recovery.Bootstrap{
+				UUID:  recovery.UUIDUndefined,
+				Seqno: 9427,
+			},
+			wantBetter: true,
+		},
+		{
+			name: "undefined UUID with higher seqno",
+			recoverer: &recovery.Bootstrap{
+				UUID:  recovery.UUIDUndefined,
+				Seqno: 9427,
+			},
+			current: &recovery.Bootstrap{
+				UUID:  definedUUID,
+				Seqno: 1,
+			},
+			wantBetter: false,
+		},
+		{
+			name: "higher seqno with both UUIDs undefined",
+			recoverer: &recovery.Bootstrap{
+				UUID:  recovery.UUIDUndefined,
+				Seqno: 2,
+			},
+			current: &recovery.Bootstrap{
+				UUID:  recovery.UUIDUndefined,
+				Seqno: 1,
+			},
+			wantBetter: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			gotBetter := isBetterBootstrapSource(tt.recoverer, tt.current)
+			if tt.wantBetter != gotBetter {
+				t.Errorf("unexpected isBetterBootstrapSource value: expected: %v, got: %v", tt.wantBetter, gotBetter)
+			}
+		})
 	}
 }

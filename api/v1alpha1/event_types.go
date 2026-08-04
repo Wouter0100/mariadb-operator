@@ -38,6 +38,8 @@ const (
 	ReasonGaleraPodSyncTimeout = "GaleraPodSyncTimeout"
 	// ReasonGaleraStateTransfer indicates that a Galera state transfer is in progress.
 	ReasonGaleraStateTransfer = "GaleraStateTransfer"
+	// ReasonGaleraUndefinedClusterUUID indicates that the cluster is being bootstrapped from an undefined cluster UUID.
+	ReasonGaleraUndefinedClusterUUID = "GaleraUndefinedClusterUUID"
 	// ReasonGaleraPVCNotBound indicates that a Galera PVC is not in Bound phase, therefore the init process cannot be started.
 	ReasonGaleraPVCNotBound = "GaleraPVCNotBound"
 	// ReasonGaleraPrimaryReplicaConfigured indicates that the Galera primary replica has been configured.
